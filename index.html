@@ -63,18 +63,23 @@
   .stage {
     flex: 1;
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: center;
     padding: 18px;
     overflow: auto;
   }
   .stage img {
-    max-width: 100%;
-    max-height: 76vh;
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
     border-radius: 8px;
     border: 1px solid #30363d;
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
-    transition: transform 0.15s ease;
+    cursor: zoom-in;
+  }
+  .stage img.zoomed {
+    cursor: zoom-out;
   }
   .filmstrip {
     display: flex;
@@ -117,6 +122,7 @@
       <button id="btnZoomOut" type="button">-</button>
       <span id="zoomLabel">100%</span>
       <button id="btnZoomIn" type="button">+</button>
+      <button id="btnZoomReset" type="button">Reset</button>
       <a id="rawLink" href="#" target="_blank"><button type="button">Ouvrir image</button></a>
     </div>
   </div>
@@ -134,20 +140,31 @@
     const btnNext = document.getElementById("btnNext");
     const btnZoomIn = document.getElementById("btnZoomIn");
     const btnZoomOut = document.getElementById("btnZoomOut");
+    const btnZoomReset = document.getElementById("btnZoomReset");
     const zoomLabel = document.getElementById("zoomLabel");
     const rawLink = document.getElementById("rawLink");
 
     let idx = 0;
     let zoom = 100;
+    let baseWidth = null;
     let mainImg = null;
     const thumbs = [];
 
     function applyZoom() {
       zoomLabel.textContent = zoom + "%";
-      if (mainImg) {
-        mainImg.style.transform = `scale(${zoom / 100})`;
-        mainImg.style.transformOrigin = "center center";
+      if (!mainImg) return;
+      if (!baseWidth) {
+        const fitWidth = Math.min(mainImg.naturalWidth || 1200, stage.clientWidth - 36);
+        baseWidth = fitWidth > 100 ? fitWidth : 800;
       }
+      mainImg.style.width = Math.round(baseWidth * (zoom / 100)) + "px";
+      mainImg.style.height = "auto";
+      mainImg.classList.toggle("zoomed", zoom > 100);
+    }
+
+    function changeZoom(delta) {
+      zoom = Math.min(300, Math.max(25, zoom + delta));
+      applyZoom();
     }
 
     function render(newIdx) {
@@ -165,11 +182,22 @@
       sizeBadge.textContent = item.ko ? `${item.ko} Ko` : "imgs/";
       rawLink.href = src;
       zoom = 100;
+      baseWidth = null;
 
       stage.innerHTML = "";
       mainImg = document.createElement("img");
       mainImg.src = src;
       mainImg.alt = item.nom;
+      mainImg.addEventListener("load", () => {
+        const fitWidth = Math.min(mainImg.naturalWidth || 1200, stage.clientWidth - 36);
+        baseWidth = fitWidth > 100 ? fitWidth : 800;
+        applyZoom();
+      });
+      mainImg.addEventListener("click", (e) => {
+        e.stopPropagation();
+        zoom = zoom > 100 ? 100 : 175;
+        applyZoom();
+      });
       stage.appendChild(mainImg);
       applyZoom();
 
@@ -182,31 +210,51 @@
       });
     }
 
+    btnPrev.addEventListener("click", (e) => {
+      e.stopPropagation();
+      render(idx - 1);
+    });
+    btnNext.addEventListener("click", (e) => {
+      e.stopPropagation();
+      render(idx + 1);
+    });
+    btnZoomIn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      changeZoom(25);
+    });
+    btnZoomOut.addEventListener("click", (e) => {
+      e.stopPropagation();
+      changeZoom(-25);
+    });
+    btnZoomReset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      zoom = 100;
+      applyZoom();
+    });
+
     ITEMS.forEach((item, i) => {
       const t = document.createElement("img");
       t.src = "imgs/" + encodeURIComponent(item.nom);
       t.alt = item.nom;
       t.loading = "lazy";
       t.className = "thumb";
-      t.addEventListener("click", () => render(i));
+      t.addEventListener("click", (e) => {
+        e.stopPropagation();
+        render(i);
+      });
       filmstrip.appendChild(t);
       thumbs.push(t);
-    });
-
-    btnPrev.addEventListener("click", () => render(idx - 1));
-    btnNext.addEventListener("click", () => render(idx + 1));
-    btnZoomIn.addEventListener("click", () => {
-      zoom = Math.min(250, zoom + 25);
-      applyZoom();
-    });
-    btnZoomOut.addEventListener("click", () => {
-      zoom = Math.max(50, zoom - 25);
-      applyZoom();
     });
 
     document.addEventListener("keydown", (e) => {
       if (e.key === "ArrowRight") render(idx + 1);
       if (e.key === "ArrowLeft") render(idx - 1);
+      if (e.key === "+" || e.key === "=") changeZoom(25);
+      if (e.key === "-") changeZoom(-25);
+      if (e.key === "0") {
+        zoom = 100;
+        applyZoom();
+      }
     });
 
     render(0);
