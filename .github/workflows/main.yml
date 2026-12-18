@@ -1,0 +1,51 @@
+name: Build Hyatt Manifest
+
+on:
+  push:
+    paths:
+      - "hyatt/**"
+      - ".github/workflows/hyatt-manifest.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate hyatt/manifest.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const root = "hyatt";
+            const ext = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"]);
+            const out = [];
+            function walk(dir, base = "") {
+              if (!fs.existsSync(dir)) return;
+              for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+                const rel = base ? `${base}/${e.name}` : e.name;
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) walk(full, rel);
+                else if (ext.has(path.extname(e.name).toLowerCase())) {
+                  const domaine = base ? base.split("/")[0] : "racine";
+                  const ko = Number((fs.statSync(full).size / 1024).toFixed(1));
+                  out.push({ nom: e.name, domaine, rel, ko });
+                }
+              }
+            }
+            walk(root);
+            out.sort((a, b) => a.rel.localeCompare(b.rel));
+            fs.writeFileSync(path.join(root, "manifest.json"), JSON.stringify(out));
+          '
+      - name: Commit manifest
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add hyatt/manifest.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update hyatt manifest"
+            git push
+          fi
