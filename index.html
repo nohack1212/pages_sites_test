@@ -15,16 +15,61 @@
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 14px; }
   .card { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; padding: 10px; transition: border-color 0.2s, box-shadow 0.2s; }
   .card.active { border-color: #4fc3f7; box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.35); }
-  .card img { width: 100%; height: auto; border-radius: 4px; cursor: pointer; }
+  .card img { width: 100%; height: auto; border-radius: 4px; cursor: pointer; display: block; }
   .meta { font-size: 13px; margin-top: 8px; word-break: break-all; color: #ccc; }
   .badge { background: #2b5278; color: #fff; padding: 2px 6px; border-radius: 4px; font-size: 12px; }
   .domain-tag { background: #263238; color: #80cbc4; border: 1px solid #37474f; padding: 2px 6px; border-radius: 4px; font-size: 12px; margin-right: 4px; }
   #counter { font-size: 14px; color: #ccc; }
+
+  /* Visionneuse (mode focus) */
+  .lightbox {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 8, 10, 0.96);
+    z-index: 1000;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px;
+    box-sizing: border-box;
+  }
+  .lightbox.open { display: flex; }
+  .lb-top {
+    width: 100%;
+    max-width: 1400px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .lb-meta { font-size: 14px; color: #ddd; word-break: break-all; }
+  .lb-hint { font-size: 12px; color: #9aa; }
+  .lb-actions { display: flex; gap: 8px; align-items: center; }
+  .lb-actions a { color: #80cbc4; font-size: 13px; text-decoration: none; padding: 6px 10px; border: 1px solid #37474f; border-radius: 5px; }
+  .lb-actions a:hover { background: #263238; }
+  .lb-stage {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+    margin: 12px 0;
+  }
+  .lb-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 6px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+  }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
   <h2 id="title">Captures</h2>
-  <div class="toolbar">
+  <div id="toolbar" class="toolbar">
     <select id="domainFilter">
       <option value="__ALL__">Tous les domaines</option>
     </select>
@@ -35,10 +80,28 @@
     <span id="colVal">360px</span>
   </div>
   <div id="grid" class="grid"></div>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Aperçu de capture">
+    <div class="lb-top">
+      <div>
+        <div id="lbMeta" class="lb-meta"></div>
+        <div class="lb-hint">Clavier : ← / → pour naviguer, Échap pour fermer</div>
+      </div>
+      <div class="lb-actions">
+        <a id="lbOriginal" href="#" target="_blank" rel="noopener">Ouvrir l'original</a>
+        <button id="lbClose" class="btn btn-secondary" type="button">✕ Fermer (Échap)</button>
+      </div>
+    </div>
+    <div class="lb-stage">
+      <img id="lbImg" src="" alt="" />
+    </div>
+  </div>
+
   <script>
     let ALL_ITEMS = [];
     let VISIBLE_ITEMS = [];
     const titleEl = document.getElementById("title");
+    const toolbar = document.getElementById("toolbar");
     const grid = document.getElementById("grid");
     const domainFilter = document.getElementById("domainFilter");
     const colInput = document.getElementById("colWidth");
@@ -47,10 +110,49 @@
     const btnNext = document.getElementById("btnNext");
     const counter = document.getElementById("counter");
 
+    const lightbox = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lbImg");
+    const lbMeta = document.getElementById("lbMeta");
+    const lbOriginal = document.getElementById("lbOriginal");
+    const lbClose = document.getElementById("lbClose");
+
     let cards = [];
     let currentIdx = 0;
+    let isLightboxOpen = false;
 
-    function updateSelection(newIdx) {
+    function buildImgUrl(item) {
+      return "hyatt/" + item.rel.split("/").map(encodeURIComponent).join("/");
+    }
+
+    function syncLightbox() {
+      if (!VISIBLE_ITEMS.length) return;
+      const item = VISIBLE_ITEMS[currentIdx];
+      const url = buildImgUrl(item);
+      lbImg.src = url;
+      lbImg.alt = item.nom;
+      lbOriginal.href = url;
+      lbMeta.innerHTML = `<span class="domain-tag">${item.domaine}/</span><span class="badge">${item.ko} Ko</span> ${currentIdx + 1} / ${VISIBLE_ITEMS.length} — ${item.rel}`;
+    }
+
+    function openLightbox(idx) {
+      if (!VISIBLE_ITEMS.length) return;
+      currentIdx = ((idx % VISIBLE_ITEMS.length) + VISIBLE_ITEMS.length) % VISIBLE_ITEMS.length;
+      isLightboxOpen = true;
+      grid.classList.add("hidden");
+      toolbar.classList.add("hidden");
+      lightbox.classList.add("open");
+      syncLightbox();
+    }
+
+    function closeLightbox() {
+      isLightboxOpen = false;
+      lightbox.classList.remove("open");
+      grid.classList.remove("hidden");
+      toolbar.classList.remove("hidden");
+      updateSelection(currentIdx, true);
+    }
+
+    function updateSelection(newIdx, shouldScroll = true) {
       if (!VISIBLE_ITEMS.length) {
         counter.textContent = "0 / 0";
         return;
@@ -59,7 +161,12 @@
       cards.forEach((c, i) => c.classList.toggle("active", i === currentIdx));
       const cur = VISIBLE_ITEMS[currentIdx];
       counter.textContent = `${currentIdx + 1} / ${VISIBLE_ITEMS.length} — ${cur.rel}`;
-      cards[currentIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+      if (shouldScroll && !isLightboxOpen) {
+        cards[currentIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (isLightboxOpen) {
+        syncLightbox();
+      }
     }
 
     function renderGrid() {
@@ -70,28 +177,20 @@
       VISIBLE_ITEMS.forEach((item, idx) => {
         const card = document.createElement("div");
         card.className = "card";
-        card.addEventListener("click", () => {
-          currentIdx = idx;
-          cards.forEach((c, i) => c.classList.toggle("active", i === currentIdx));
-          counter.textContent = `${currentIdx + 1} / ${VISIBLE_ITEMS.length} — ${item.rel}`;
-        });
 
-        const imgUrl = "hyatt/" + item.rel.split("/").map(encodeURIComponent).join("/");
-        const link = document.createElement("a");
-        link.href = imgUrl;
-        link.target = "_blank";
+        const imgUrl = buildImgUrl(item);
 
         const img = document.createElement("img");
         img.src = imgUrl;
         img.loading = "lazy";
         img.alt = item.nom;
+        img.addEventListener("click", () => openLightbox(idx));
 
         const meta = document.createElement("div");
         meta.className = "meta";
         meta.innerHTML = `<span class="domain-tag">${item.domaine}/</span><span class="badge">${item.ko} Ko</span> ${item.nom}`;
 
-        link.appendChild(img);
-        card.appendChild(link);
+        card.appendChild(img);
         card.appendChild(meta);
         grid.appendChild(card);
         cards.push(card);
@@ -136,6 +235,27 @@
 
     btnNext.addEventListener("click", () => updateSelection(currentIdx + 1));
     btnPrev.addEventListener("click", () => updateSelection(currentIdx - 1));
+    lbClose.addEventListener("click", closeLightbox);
+
+    lightbox.addEventListener("click", (e) => {
+      if (e.target === lightbox || e.target.classList.contains("lb-stage")) {
+        closeLightbox();
+      }
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (!isLightboxOpen) return;
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeLightbox();
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        updateSelection(currentIdx + 1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        updateSelection(currentIdx - 1);
+      }
+    });
 
     colInput.addEventListener("input", () => {
       colVal.textContent = colInput.value + "px";
