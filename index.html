@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Captures Shopify</title>
+  <style>
+    :root {
+      --bg: #121212;
+      --surface: #1e1e1e;
+      --surface-2: #282828;
+      --border: #333;
+      --text: #eee;
+      --muted: #aaa;
+      --accent: #4fc3f7;
+      --btn: #2b5278;
+      --btn-hover: #376899;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(18, 18, 18, 0.95);
+      backdrop-filter: blur(6px);
+      padding: 10px 0 14px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 10px; font-size: 20px; }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+    .btn {
+      background: var(--btn);
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 8px 13px;
+      font-size: 13px;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+    }
+    .btn:hover { background: var(--btn-hover); }
+    .btn-secondary {
+      background: var(--surface-2);
+      border: 1px solid #444;
+    }
+    select, input[type="search"] {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid #444;
+      border-radius: 6px;
+      padding: 7px 10px;
+      font-size: 13px;
+    }
+    .counter { font-size: 13px; color: var(--muted); }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .card.active {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(79, 195, 247, 0.35);
+    }
+    .card img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    .meta {
+      margin-top: 8px;
+      font-size: 13px;
+      word-break: break-all;
+      color: #ddd;
+    }
+    .badge {
+      background: var(--btn);
+      color: #fff;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      margin-right: 6px;
+    }
+    .modal {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      flex-direction: column;
+      background: rgba(0, 0, 0, 0.92);
+      padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 10px;
+      color: #fff;
+      font-size: 14px;
+    }
+    .modal-stage {
+      flex: 1;
+      overflow: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-stage img {
+      max-width: 100%;
+      max-height: 100%;
+      border-radius: 6px;
+    }
+    .modal-stage img.zoomed {
+      max-width: none;
+      max-height: none;
+      width: auto;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h2 id="title">Captures</h2>
+    <div class="toolbar">
+      <button id="btnPrev" class="btn btn-secondary" type="button">◀ Précédente (←)</button>
+      <button id="btnNext" class="btn" type="button">Suivante (→)</button>
+      <button id="btnOpen" class="btn btn-secondary" type="button">Aperçu (Enter)</button>
+      <select id="folderFilter"><option value="">Tous les sous-dossiers</option></select>
+      <input id="searchInput" type="search" placeholder="Filtrer... (/)" />
+      <label>Cols: <input id="colWidth" type="range" min="240" max="900" step="40" value="340" /></label>
+      <span id="counter" class="counter">0 / 0</span>
+    </div>
+    <div class="hint">Clavier : ← / → ou A / D pour naviguer, Enter pour ouvrir, Z pour zoomer, Esc pour fermer, / pour chercher.</div>
+  </header>
+
+  <main id="grid" class="grid"></main>
+
+  <div id="modal" class="modal" role="dialog" aria-modal="true">
+    <div class="modal-bar">
+      <span id="modalMeta"></span>
+      <div style="display:flex;gap:8px;">
+        <button id="btnModalPrev" class="btn btn-secondary" type="button">◀</button>
+        <button id="btnModalNext" class="btn" type="button">▶</button>
+        <button id="btnZoom" class="btn btn-secondary" type="button">Zoom (Z)</button>
+        <a id="btnRaw" class="btn btn-secondary" target="_blank" rel="noopener">Original</a>
+        <button id="btnClose" class="btn btn-secondary" type="button">Fermer (Esc)</button>
+      </div>
+    </div>
+    <div class="modal-stage">
+      <img id="modalImg" alt="" />
+    </div>
+  </div>
+
+  <script>
+    const ROOT_FOLDER = "shopify";
+    const EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
+
+    let ALL_ITEMS = [];
+    let filtered = [];
+    let currentIdx = 0;
+
+    const grid = document.getElementById("grid");
+    const folderFilter = document.getElementById("folderFilter");
+    const searchInput = document.getElementById("searchInput");
+    const colWidth = document.getElementById("colWidth");
+    const counter = document.getElementById("counter");
+    const titleEl = document.getElementById("title");
+
+    const modal = document.getElementById("modal");
+    const modalImg = document.getElementById("modalImg");
+    const modalMeta = document.getElementById("modalMeta");
+    const btnRaw = document.getElementById("btnRaw");
+
+    const encodePath = (p) => p.split("/").map(encodeURIComponent).join("/");
+
+    function parseRepoFromPagesUrl() {
+      const host = location.hostname;
+      const owner = host.endsWith(".github.io") ? host.replace(".github.io", "") : "";
+      const parts = location.pathname.split("/").filter(Boolean);
+      const repo = parts.length ? parts[0] : "";
+      return { owner, repo };
+    }
+
+    async function loadFromGitHubTree() {
+      const { owner, repo } = parseRepoFromPagesUrl();
+      if (!owner || !repo) throw new Error("URL GitHub Pages non détectée");
+
+      for (const branch of ["main", "master", "gh-pages"]) {
+        const apiUrl = `https://api.github.com/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`;
+        const res = await fetch(apiUrl);
+        if (!res.ok) continue;
+        const data = await res.json();
+        if (!Array.isArray(data.tree)) continue;
+
+        return data.tree
+          .filter((n) => n.type === "blob" && n.path.startsWith(ROOT_FOLDER + "/") && EXT_RE.test(n.path))
+          .map((n) => {
+            const parts = n.path.split("/");
+            const nom = parts[parts.length - 1];
+            const dossier = parts.slice(1, -1).join("/");
+            const ko = n.size ? (n.size / 1024).toFixed(1) : "?";
+            return { nom, dossier, path: n.path, ko };
+          });
+      }
+      throw new Error("Branche introuvable");
+    }
+
+    function populateFolders() {
+      folderFilter.innerHTML = '<option value="">Tous les sous-dossiers</option>';
+      const folders = [...new Set(ALL_ITEMS.map((i) => i.dossier).filter(Boolean))].sort();
+      for (const d of folders) {
+        const opt = document.createElement("option");
+        opt.value = d;
+        opt.textContent = d;
+        folderFilter.appendChild(opt);
+      }
+    }
+
+    function syncModal() {
+      if (!modal.classList.contains("open") || !filtered.length) return;
+      const item = filtered[currentIdx];
+      const encoded = encodePath(item.path);
+      modalImg.src = encoded;
+      modalImg.alt = item.nom;
+      modalImg.classList.remove("zoomed");
+      btnRaw.href = encoded;
+      modalMeta.textContent = `[${currentIdx + 1}/${filtered.length}] ${item.path} (${item.ko} Ko)`;
+    }
+
+    function selectIndex(idx, scroll = true) {
+      if (!filtered.length) {
+        counter.textContent = "0 / 0";
+        return;
+      }
+      currentIdx = ((idx % filtered.length) + filtered.length) % filtered.length;
+      const cards = grid.querySelectorAll(".card");
+      cards.forEach((c, i) => c.classList.toggle("active", i === currentIdx));
+      const item = filtered[currentIdx];
+      counter.textContent = `${currentIdx + 1} / ${filtered.length} — ${item.path}`;
+      if (scroll && cards[currentIdx]) {
+        cards[currentIdx].scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      syncModal();
+    }
+
+    function renderGrid() {
+      const folder = folderFilter.value;
+      const q = searchInput.value.trim().toLowerCase();
+      filtered = ALL_ITEMS.filter((item) => {
+        if (folder && item.dossier !== folder) return false;
+        if (q && !item.path.toLowerCase().includes(q)) return false;
+        return true;
+      });
+
+      titleEl.textContent = `Captures (${filtered.length} / ${ALL_ITEMS.length})`;
+      grid.innerHTML = "";
+      currentIdx = 0;
+
+      filtered.forEach((item, idx) => {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const img = document.createElement("img");
+        img.src = encodePath(item.path);
+        img.loading = "lazy";
+        img.alt = item.nom;
+        img.addEventListener("click", () => {
+          selectIndex(idx, false);
+          openModal();
+        });
+
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = `${item.ko} Ko`;
+        meta.appendChild(badge);
+        meta.appendChild(document.createTextNode(item.path));
+
+        card.appendChild(img);
+        card.appendChild(meta);
+        grid.appendChild(card);
+      });
+
+      selectIndex(0, false);
+    }
+
+    function openModal() {
+      if (!filtered.length) return;
+      modal.classList.add("open");
+      syncModal();
+    }
+
+    function closeModal() {
+      modal.classList.remove("open");
+      modalImg.classList.remove("zoomed");
+    }
+
+    document.getElementById("btnPrev").addEventListener("click", () => selectIndex(currentIdx - 1));
+    document.getElementById("btnNext").addEventListener("click", () => selectIndex(currentIdx + 1));
+    document.getElementById("btnOpen").addEventListener("click", openModal);
+    document.getElementById("btnModalPrev").addEventListener("click", () => selectIndex(currentIdx - 1));
+    document.getElementById("btnModalNext").addEventListener("click", () => selectIndex(currentIdx + 1));
+    document.getElementById("btnClose").addEventListener("click", closeModal);
+    document.getElementById("btnZoom").addEventListener("click", () => modalImg.classList.toggle("zoomed"));
+
+    folderFilter.addEventListener("change", renderGrid);
+    searchInput.addEventListener("input", renderGrid);
+    colWidth.addEventListener("input", () => {
+      grid.style.gridTemplateColumns = `repeat(auto-fill, minmax(${colWidth.value}px, 1fr))`;
+    });
+
+    document.addEventListener("keydown", (e) => {
+      const tag = document.activeElement?.tagName;
+      const isTyping = tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA";
+
+      if (e.key === "/" && !isTyping) {
+        e.preventDefault();
+        searchInput.focus();
+        return;
+      }
+      if (isTyping && e.key !== "Escape") return;
+
+      if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") {
+        e.preventDefault();
+        selectIndex(currentIdx + 1);
+      } else if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
+        e.preventDefault();
+        selectIndex(currentIdx - 1);
+      } else if (e.key === "Enter" && !modal.classList.contains("open")) {
+        e.preventDefault();
+        openModal();
+      } else if (e.key === "Escape") {
+        closeModal();
+      } else if ((e.key === "z" || e.key === "Z") && modal.classList.contains("open")) {
+        modalImg.classList.toggle("zoomed");
+      }
+    });
+
+    (async () => {
+      try {
+        ALL_ITEMS = await loadFromGitHubTree();
+        ALL_ITEMS.sort((a, b) => a.dossier.localeCompare(b.dossier) || a.nom.localeCompare(b.nom));
+        populateFolders();
+        renderGrid();
+      } catch (err) {
+        titleEl.textContent = "Erreur chargement dossier";
+        grid.innerHTML = `<p style="color:#f66">${err.message}</p>`;
+      }
+    })();
+  </script>
+</body>
+</html>
